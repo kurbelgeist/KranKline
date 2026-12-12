@@ -1,0 +1,128 @@
+-- test_game.lua: the real controller through Game.tick, no stub.  lua tests/test_game.lua
+dofile("tests/load.lua")
+local passes, fails = 0, 0
+local function ok(c, m) if c then passes = passes + 1 else fails = fails + 1; print("FAIL: " .. m) end end
+local DT = 1 / 30
+local function step(G, inp) return Game.tick(G, inp or { crank = 0 }, DT) end
+local function has(evs, k) for _, e in ipairs(evs) do if e.kind == k then return e end end end
+
+local G = Game.new({ day = 20000 })
+ok(G.state == "title", "boots to the title")
+for _ = 1, 200 do step(G) end
+ok(G.demo.k > 0, "the attract title builds towers on its own")
+step(G, { crank = 0, any = true, a = true })
+ok(G.state == "select" and G.tab == 2 and G.focus == "lots", "a press goes to the Village lots")
+
+-- locked lots refuse
+G.lots[1] = 5
+local e = step(G, { crank = 0, a = true })
+ok(has(e, "locked") and G.state == "select", "lot 5 is locked before anything is solved")
+G.lots[1] = 1
+step(G, { crank = 0, a = true })
+ok(G.state == "play" and G.play.B.n == 4, "lot 1 starts a 4x4 block")
+
+-- crank raises the cursor's tower, detent by detent
+local P = G.play
+local cell = Board.cell(P.B, P.r, P.c)
+if P.B.given[cell] then step(G, { crank = 0, rightP = true }); cell = Board.cell(P.B, P.r, P.c) end
+local before = P.B.h[cell]
+local evs = step(G, { crank = Const.PRESETS[G.preset] + 1 })
+ok(P.B.h[cell] ~= before and has(evs, "floor"), "one detent of crank builds a floor")
+step(G, { crank = -(Const.PRESETS[G.preset] + 1) })
+ok(P.B.h[cell] == before, "cranking back takes it down")
+evs = step(G, { crank = -200 })
+ok(has(evs, "refuse") and P.B.h[cell] == 0 and P.acc == 0, "below empty the dial refuses and drops the residue")
+
+-- moving clears the half-turned residue
+step(G, { crank = Const.PRESETS[G.preset] * 0.7 })
+ok(P.acc > 0, "residue banks")
+step(G, { crank = 0, leftP = true })
+step(G, { crank = 0, rightP = true })
+ok(P.acc == 0, "moving the crane spends the residue (half-turn bug class)")
+
+-- d-pad auto-repeat
+local r0 = P.r
+step(G, { crank = 0, downP = true, down = true })
+for _ = 1, 30 do step(G, { crank = 0, down = true }) end
+ok(P.r == P.B.n, "holding down repeats to the bottom row")
+
+-- notes
+step(G, { crank = 0, b = true })
+ok(P.mode == "note", "B switches to notes")
+local nc = Board.cell(P.B, P.r, P.c)
+if P.B.h[nc] == 0 then
+	step(G, { crank = Const.NOTE_STEP + 1 })
+	step(G, { crank = 0, a = true })
+	ok(Board.hasNote(P.B, nc, 2), "crank picks note 2, A pencils it")
+end
+step(G, { crank = 0, b = true })
+ok(P.mode == "build", "B again: back to building")
+
+-- restart and hint from the system menu
+step(G, { crank = 0, restart = true })
+ok(Board.built(P.B) == 0 or Board.built(P.B) == #P.B.p.giv, "restart clears every built tower")
+evs = step(G, { crank = 0, hint = true })
+ok(has(evs, "hint") and P.hints == 1, "a hint builds one tower and is counted")
+
+-- the pilot finishes it through the real tick
+local pilot = Pilot.new(20, 0.05)
+for _ = 1, 3000 do
+	if G.state ~= "play" then break end
+	step(G, Pilot.input(pilot, G, DT))
+end
+ok(G.state == "solved", "the pilot finishes a block through Game.tick")
+ok(G.play.stars == 1, "a hinted block earns one star")
+ok(Game.record(G, 1, 1) and G.save.feats.first_lot, "the record and the first feat are saved")
+for _ = 1, 45 do step(G) end
+step(G, { crank = 0, a = true })
+ok(G.state == "solved" and G.t >= Game.ceremonyEnd(G) - 0.01, "an A after 1.2 s skips to the end of the ceremony")
+for _ = 1, 400 do step(G) end
+step(G, { crank = 0, a = true })
+ok(G.state == "play" and G.play.i == 2, "A after the ceremony starts the next block")
+
+-- tabs: daily and feats; B walks back to the title
+G.state, G.focus = "select", "tabs"
+G.tab = 1
+step(G, { crank = 0, a = true })
+ok(G.state == "play" and G.play.d == "daily", "A on the Daily tab starts today's block")
+local pilot2 = Pilot.new(25, 0.03)
+for _ = 1, 6000 do
+	if G.state ~= "play" then break end
+	step(G, Pilot.input(pilot2, G, DT))
+end
+ok(G.state == "solved" and G.play.stars >= 2, "the daily solves without hints")
+ok(G.save.daily.last == 20000 and G.save.daily.streak == 1, "the daily streak starts")
+Game.setDay(G, 20001)
+G.state = "select"; G.focus = "tabs"; G.tab = 1
+step(G, { crank = 0, a = true })
+for _ = 1, 6000 do
+	if G.state ~= "play" then break end
+	step(G, Pilot.input(pilot2, G, DT))
+end
+ok(G.save.daily.streak == 2, "solving the next day's block extends the streak")
+G.state, G.focus, G.tab = "select", "tabs", 2
+step(G, { crank = 0, b = true })
+ok(G.state == "title", "B from the tabs goes to the title")
+
+-- crank on tabs turns them
+G.state, G.focus, G.tab = "select", "tabs", 2
+step(G, { crank = Const.SELECT_STEP * 2 + 1 })
+ok(G.tab == 3, "two lot-steps of crank turn one tab")
+
+-- randomized input never errors, in every state (SKILL §5)
+math.randomseed(7)
+local keys = { "upP", "downP", "leftP", "rightP", "a", "b", "up", "down", "left", "right", "any" }
+local G2 = Game.new({ day = 5 })
+local okRun = true
+for f = 1, 20000 do
+	local inp = { crank = (math.random() - 0.5) * 120 }
+	for _, k in ipairs(keys) do if math.random() < 0.06 then inp[k] = true end end
+	if math.random() < 0.002 then inp.hint = true end
+	if math.random() < 0.0005 then inp.restart = true end
+	local good, err = pcall(Game.tick, G2, inp, DT)
+	if not good then okRun = false; print(err); break end
+end
+ok(okRun, "20000 frames of random input never error")
+
+print(passes .. " passed, " .. fails .. " failed")
+os.exit(fails == 0 and 0 or 1)

@@ -1,0 +1,7 @@
+name=KranKline
+author=Kai Kunze
+description=Crank each tower up floor by floor until the skyline matches what every street corner sees.
+bundleID=de.kaikunze.krankline
+version=0.1.0
+buildNumber=1
+imagePath=images/launcher
