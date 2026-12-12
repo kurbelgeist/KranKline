@@ -112,14 +112,23 @@ def render(n, sol, clues, givens=()):
 
 def make_district(name, n, count, seed, pool):
     rng = random.Random(seed)
-    want = count * 3
+    want = count * 6
     jobs = []
     for i in range(want):
         frac = 1.0 - 0.75 * (i % count) / max(1, count - 1)  # generous .. lean
         jobs.append((n, rng.randrange(1 << 30), max(0.0, frac)))
     made = pool.map(make_one, jobs)
     made.sort(key=lambda t: t[0])
-    picks = [made[round(i * (len(made) - 1) / (count - 1))] for i in range(count)]
+    # even steps in GRADE, not in rank: a rank spread clusters and leaves cliffs
+    # (Village jumped 226 -> 315 at block 7 in the first cut)
+    lo, hi = made[0][0], made[-1][0]
+    picks, used = [], set()
+    for i in range(count):
+        target = lo + (hi - lo) * i / (count - 1)
+        best = min((k for k in range(len(made)) if k not in used), key=lambda k: abs(made[k][0] - target))
+        used.add(best)
+        picks.append(made[best])
+    picks.sort(key=lambda t: t[0])
     return picks
 
 
@@ -147,8 +156,8 @@ def main():
                 b = make_district(name, 6, count // 2, seed + 1, pool)
                 # interleave; the daily pool is not graded in order
                 rng = random.Random(seed)
-                mixed = [x for pair in zip(a, b) for x in pair]
-                rng.shuffle(mixed)
+                # sorted by grade: the game picks a weekday band (easy Monday, hard Sunday)
+                mixed = sorted(a + b, key=lambda t: t[0])
                 write(name, 0, mixed)
             else:
                 write(name, n, make_district(name, n, count, seed, pool))

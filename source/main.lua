@@ -53,24 +53,24 @@ local lastCrank = pd.getCrankPosition()
 local lastMs = pd.getCurrentTimeMilliseconds()
 local requests = {}
 
--- the system menu: crank feel presets always; hint and restart while building
+-- the system menu holds three items at most: while building, hint / restart /
+-- leave; everywhere else, the crank feel preset and the music switch
 local menu = pd.getSystemMenu()
-local playItems = {}
-menu:addOptionsMenuItem("crank", { "A", "B", "C" }, store.preset, function(name)
-	store.preset = name
-	Game.setPreset(game, name)
-	Store.save(store)
-end)
-local musicItem
+local items = {}
 local function setMenu(playing)
-	for _, it in ipairs(playItems) do menu:removeMenuItem(it) end
-	playItems = {}
-	if musicItem then menu:removeMenuItem(musicItem); musicItem = nil end
+	for _, it in ipairs(items) do menu:removeMenuItem(it) end
+	items = {}
 	if playing then
-		playItems[1] = menu:addMenuItem("hint", function() requests.hint = true end)
-		playItems[2] = menu:addMenuItem("restart", function() requests.restart = true end)
+		items[1] = menu:addMenuItem("hint", function() requests.hint = true end)
+		items[2] = menu:addMenuItem("restart", function() requests.restart = true end)
+		items[3] = menu:addMenuItem("leave", function() requests.leave = true end)
 	else
-		musicItem = menu:addCheckmarkMenuItem("music", store.music, function(on)
+		items[1] = menu:addOptionsMenuItem("crank", { "A", "B", "C" }, store.preset, function(name)
+			store.preset = name
+			Game.setPreset(game, name)
+			Store.save(store)
+		end)
+		items[2] = menu:addCheckmarkMenuItem("music", store.music, function(on)
 			store.music = on
 			Music.setEnabled(on)
 			Store.save(store)
@@ -86,8 +86,11 @@ function pd.gameWillResume()
 	today()
 end
 
-function pd.gameWillTerminate() Store.save(store) end
-function pd.deviceWillSleep() Store.save(store) end
+-- the block in progress goes into the save whenever the game might not come back
+local function keep() Game.snapshot(game); Store.save(store) end
+function pd.gameWillPause() keep() end
+function pd.gameWillTerminate() keep() end
+function pd.deviceWillSleep() keep() end
 
 local BUTTONS <const> = { up = pd.kButtonUp, down = pd.kButtonDown, left = pd.kButtonLeft, right = pd.kButtonRight }
 
@@ -107,7 +110,7 @@ local function readInput()
 		inp[name .. "P"] = pd.buttonJustPressed(btn)
 		inp.any = inp.any or inp[name .. "P"]
 	end
-	inp.hint, inp.restart = requests.hint, requests.restart
+	inp.hint, inp.restart, inp.leave = requests.hint, requests.restart, requests.leave
 	requests = {}
 	return inp
 end

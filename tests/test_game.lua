@@ -60,6 +60,8 @@ ok(P.mode == "build", "B again: back to building")
 
 -- restart and hint from the system menu
 step(G, { crank = 0, restart = true })
+ok(P.confirm, "restart asks first")
+step(G, { crank = 0, a = true })
 ok(Board.built(P.B) == 0 or Board.built(P.B) == #P.B.p.giv, "restart clears every built tower")
 evs = step(G, { crank = 0, hint = true })
 ok(has(evs, "hint") and P.hints == 1, "a hint builds one tower and is counted")
@@ -109,6 +111,40 @@ G.state, G.focus, G.tab = "select", "tabs", 2
 step(G, { crank = Const.SELECT_STEP * 2 + 1 })
 ok(G.tab == 3, "two lot-steps of crank turn one tab")
 
+-- the daily weekday curve: Monday draws from the easiest band, Sunday the hardest
+local mon = 20794 -- 2026-12-07 was a Monday (2026-12-12 = 20799)
+ok(Game.weekday(mon) == 0 and Game.weekday(mon + 6) == 6, "weekday from the day number")
+ok(Daily[Game.dailyIndex(mon)].grade <= Daily[Game.dailyIndex(mon + 6)].grade, "Sunday's daily is no easier than Monday's")
+local seen = {}
+for dd = 0, 400 do seen[Game.dailyIndex(dd)] = true end
+local cnt = 0
+for _ in pairs(seen) do cnt = cnt + 1 end
+ok(cnt >= 100, "the daily cycle reaches most of the pool (" .. cnt .. ")")
+
+-- the dial explains a refusal: blockers blink
+local G3 = Game.new({ day = 1 })
+Game.start(G3, {}, 1, 1)
+local P3 = G3.play
+local B3 = P3.B
+local cell3 = Board.cell(B3, P3.r, P3.c)
+local r3, c3 = Board.rc(B3, cell3)
+for k = 1, B3.n do local o = Board.cell(B3, r3, k); if o ~= cell3 and not B3.given[o] then B3.h[o] = 0 end end
+local other3
+for k = 1, B3.n do local o = Board.cell(B3, r3, k); if o ~= cell3 and not B3.given[o] and not other3 then other3 = o end end
+if other3 and not B3.given[cell3] then
+	B3.h[cell3] = 0
+	B3.h[other3] = 1
+	-- a skip from 0 past 1 marks the tower holding the 1
+	Game.tick(G3, { crank = Const.PRESETS[G3.preset] + 1 }, DT)
+	ok(B3.h[cell3] >= 2 and P3.block[other3], "skipping a height blinks the tower that holds it")
+end
+ok(P3.coach == 1, "Village 1 coaches")
+-- notes along a line drop when a tower of that height goes up
+local N3 = Board.new(Districts[2].puzzles[2])
+for i = 1, 25 do N3.notes[i] = 31 end
+Board.clearNotesAlong(N3, 1, 3)
+ok(not Board.hasNote(N3, 2, 3) and not Board.hasNote(N3, 6, 3) and Board.hasNote(N3, 7, 3), "building a 3 clears 3-notes in its row and column only")
+
 -- randomized input never errors, in every state (SKILL §5)
 math.randomseed(7)
 local keys = { "upP", "downP", "leftP", "rightP", "a", "b", "up", "down", "left", "right", "any" }
@@ -119,6 +155,7 @@ for f = 1, 20000 do
 	for _, k in ipairs(keys) do if math.random() < 0.06 then inp[k] = true end end
 	if math.random() < 0.002 then inp.hint = true end
 	if math.random() < 0.0005 then inp.restart = true end
+	if math.random() < 0.0005 then inp.leave = true end
 	local good, err = pcall(Game.tick, G2, inp, DT)
 	if not good then okRun = false; print(err); break end
 end

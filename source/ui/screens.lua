@@ -165,7 +165,9 @@ local function lotPanel(G, d)
 	Art.text("No. " .. i, x, 80, Art.fonts.big)
 	local r = Game.record(G, d, i)
 	for s = 1, 3 do Art.starSlot(x + 10 + (s - 1) * 22, 128, 8, r and r.s >= s) end
-	if r then
+	if Game.inProgress(G, d, i) then
+		Art.text("unfinished", x, 144, Art.fonts.bold)
+	elseif r then
 		Art.text("best " .. Art.clock(r.t), x, 144, Art.fonts.bold)
 	elseif not Game.isOpen(G, d, i) then
 		Art.text("locked", x, 144, Art.fonts.bold)
@@ -249,7 +251,16 @@ local function featsPanel(G)
 	local f = Const.FEATS[G.featCursor]
 	Art.text(f.name, 260, 96, Art.fonts.bold)
 	Art.text(f.how, 260, 116, Art.fonts.small)
-	if G.save.feats[f.id] then Art.text("earned", 260, 140, Art.fonts.small) end
+	if G.save.feats[f.id] then Art.text("earned", 260, 140, Art.fonts.small)
+	else
+		local cur, goal = Game.featProgress(G, f.id)
+		if cur then
+			Art.text(cur .. " / " .. goal, 260, 140, Art.fonts.small)
+			gfx.setColor(W)
+			gfx.drawRect(260, 158, 120, 8)
+			gfx.fillRect(262, 160, math.floor(116 * cur / goal), 4)
+		end
+	end
 end
 
 function Ui.select(G)
@@ -292,7 +303,34 @@ function Ui.play(G, dt)
 	else label = string.upper(DISTRICT_NAMES[P.d]) .. " " .. P.i end
 	Art.text(label, x + 6, 113, Art.fonts.small)
 	Art.text(Art.clock(P.time), 396, 113, Art.fonts.small, "right")
+
+	-- the first Village blocks: a coach plate over the column view
+	if P.coach then
+		local lines = Ui.COACH[P.coach]
+		gfx.setColor(B)
+		gfx.fillRect(x, 129, 164, 111)
+		gfx.setColor(W)
+		gfx.drawRoundRect(x + 3, 133, 158, 103, 6)
+		for k, line in ipairs(lines) do Art.text(line, x + 10, 140 + (k - 1) * 16, Art.fonts.small) end
+	end
+	if P.confirm then
+		gfx.setColor(B)
+		gfx.fillRoundRect(110, 86, 180, 68, 8)
+		gfx.setColor(W)
+		gfx.setLineWidth(2)
+		gfx.drawRoundRect(110, 86, 180, 68, 8)
+		gfx.setLineWidth(1)
+		Art.text("Clear the block?", 200, 96, Art.fonts.bold, "center")
+		Art.text("A clear   B keep", 200, 124, Art.fonts.bold, "center")
+	end
 end
+
+-- coach lines: short enough for the 164 px panel in the small font
+Ui.COACH = {
+	{ "Every row and column", "gets one tower of", "each height.", "", "Crank to build up." },
+	{ "A clue counts the", "towers seen from it.", "Tall hides short.", "", "The skylines above", "show what each sees." },
+	{ "Struck clue: done.", "B: pencil notes.", "Menu: hint, leave.", "", "Build the block!" },
+}
 
 -- ------------------------------------------------------------------ solved
 

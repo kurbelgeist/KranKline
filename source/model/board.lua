@@ -184,3 +184,30 @@ function Board.built(B)
 	for i = 1, B.n * B.n do if B.h[i] > 0 then k = k + 1 end end
 	return k
 end
+
+-- towers in a lot's row or column whose height lies strictly between lo and hi:
+-- the ones that made the dial skip or refuse
+function Board.blockers(B, cell, lo, hi)
+	local n = B.n
+	local r, c = Board.rc(B, cell)
+	local out = {}
+	for k = 1, n do
+		for _, o in ipairs({ (r - 1) * n + k, (k - 1) * n + c }) do
+			local h = B.h[o]
+			if o ~= cell and h > lo and h < hi then out[#out + 1] = o end
+		end
+	end
+	return out
+end
+
+-- building a tower of height v rules v out for its row and column: drop those notes
+function Board.clearNotesAlong(B, cell, v)
+	local n = B.n
+	local r, c = Board.rc(B, cell)
+	local mask = ~(1 << (v - 1))
+	for k = 1, n do
+		local a, b = (r - 1) * n + k, (k - 1) * n + c
+		B.notes[a] = B.notes[a] & mask
+		B.notes[b] = B.notes[b] & mask
+	end
+end

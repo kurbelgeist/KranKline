@@ -109,7 +109,7 @@ def compile_all(files):
     """files: {name: text}. Returns the Lua source; raises Fail."""
     seen = {}
     districts, daily = [], []
-    for name, label, size, ordered in DISTRICTS + [(DAILY, "Daily", 0, False)]:
+    for name, label, size, ordered in DISTRICTS + [(DAILY, "Daily", 0, True)]:
         if name not in files:
             raise Fail(f"missing puzzles/{name}.txt")
         items = parse(files[name], name)

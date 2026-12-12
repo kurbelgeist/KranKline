@@ -107,7 +107,9 @@ for t = 1, 6 do game.tab = t; game.focus = "tabs"; frames(3) end
 game.tab = 2; game.focus = "lots"; game.lots[1] = 1
 taps.a = true; frames(1)
 ok(game.state == "play", "A on Village lot 1 starts a block")
-ok(menu.hint and menu.restart and not menu.music, "the play menu offers hint and restart")
+ok(menu.hint and menu.restart and menu.leave and not menu.music and not menu.crank, "the play menu offers hint, restart and leave (3 items max)")
+ok(game.play.coach == 1, "Village 1 opens with the coach plate")
+game.play.coach = nil
 ok(textsIn(1) <= 4 + 4 * 4 + 4, "gameplay HUD text: 4 plus the board's own clues")
 frames(10, 15)
 ok(game.play.B.h[Board.cell(game.play.B, game.play.r, game.play.c)] >= 0, "cranking in play draws the rising floor")
@@ -137,6 +139,25 @@ playdate.gameWillResume()
 local h0 = game.play and game.play.B and Board.built(game.play.B) or 0
 frames(1)
 ok(game.play.acc == 0 or math.abs(game.play.acc) < 1, "resuming does not bank the menu's crank travel")
+
+-- restart asks first; leave keeps the block in the save and resumes it
+Game.start(game, {}, 2, 3)
+frames(5, 50)
+local built = Board.built(game.play.B)
+menu.restart(); frames(3)
+ok(game.play.confirm and Board.built(game.play.B) == built, "restart from the menu asks before clearing")
+taps.b = true; frames(2)
+ok(not game.play.confirm and Board.built(game.play.B) == built, "B keeps the block")
+menu.leave(); frames(2)
+ok(game.state == "select" and saved.current and saved.current.i == 3, "leave returns to the lots and saves the block in progress")
+ok(menuItems <= 3, "never more than three system menu items (" .. menuItems .. ")")
+playdate.gameWillPause()
+Game.start(game, {}, 2, 3)
+ok(Board.built(game.play.B) == built and game.play.resumed, "reopening the lot resumes the block")
+-- a mangled save loads safely
+saved = { preset = "Z", daily = { streak = "x" }, solved = { ["1:1"] = { t = 5 }, ["1:2"] = 7 }, current = { d = 3 } }
+local s2 = Store.load()
+ok(s2.preset == Const.PRESET_DEFAULT and s2.daily.best == 0 and next(s2.solved) == nil and s2.current == nil, "Store.load cleans a mangled save")
 
 -- randomized input through the real loop
 math.randomseed(11)

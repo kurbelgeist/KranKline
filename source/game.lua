@@ -30,7 +30,7 @@ function Game.new(opts)
 	save.floors = save.floors or 0
 	local G = {
 		state = "title", t = 0, save = save, day = opts.day or 0,
-		preset = opts.preset or Const.PRESET_DEFAULT,
+		preset = Const.PRESETS[opts.preset] and opts.preset or Const.PRESET_DEFAULT,
 		tab = 2, focus = "lots", lots = { 1, 1, 1, 1 }, featCursor = 1, selAcc = 0,
 		demoIdx = 0, rep = {},
 	}
@@ -59,7 +59,68 @@ function Game.totalSolved(G)
 	return k
 end
 
-function Game.dailyPuzzle(G) return Daily[G.day % #Daily + 1] end
+-- the daily pool is sorted by grade; the weekday picks a band (Monday easiest,
+-- Sunday hardest) and the week number walks through it. 1970-01-01 was a Thursday.
+function Game.weekday(day) return (day + 3) % 7 end -- 0 = Monday
+function Game.dailyIndex(day)
+	local per = #Daily // 7
+	return Game.weekday(day) * per + (day // 7) % per + 1
+end
+function Game.dailyPuzzle(G) return Daily[Game.dailyIndex(G.day)] end
+
+-- progress toward a feat, for the Feats tab: current, goal (nil if all-or-nothing)
+function Game.featProgress(G, id)
+	local s = G.save
+	local districts = { village = 1, town = 2, city = 3, metro = 4 }
+	if districts[id] then return Game.solvedIn(G, districts[id]), #Districts[districts[id]].puzzles end
+	if id == "floors" then return math.min(1000, s.floors), 1000 end
+	if id == "skyline" then return math.min(100, Game.totalSolved(G)), 100 end
+	if id == "streak_7" then return math.min(7, s.daily.streak or 0), 7 end
+	if id == "stars_10" then
+		local k = 0
+		for _, r in pairs(s.solved) do if r.s >= 3 then k = k + 1 end end
+		return math.min(10, k), 10
+	end
+	return nil
+end
+
+-- the block in progress, kept in the save so a quit, a sleep or a dead battery
+-- never costs a twenty-minute Metro block
+function Game.snapshot(G)
+	local P = G.play
+	if G.state ~= "play" or not P then return end
+	local h, notes = {}, {}
+	for i = 1, P.B.n * P.B.n do h[i] = P.B.h[i]; notes[i] = P.B.notes[i] end
+	G.save.current = { d = tostring(P.d), i = P.i, day = G.day, h = table.concat(h, ","),
+		notes = table.concat(notes, ","), time = P.time, hints = P.hints }
+end
+
+local function restore(G, P)
+	local c = G.save.current
+	if not c or c.d ~= tostring(P.d) or c.i ~= P.i then return false end
+	if P.d == "daily" and c.day ~= G.day then return false end
+	local B = P.B
+	local k = 0
+	for v in string.gmatch(c.h or "", "[^,]+") do
+		k = k + 1
+		local x = tonumber(v)
+		if k <= B.n * B.n and x and x >= 0 and x <= B.n and not B.given[k] then B.h[k] = x end
+	end
+	k = 0
+	for v in string.gmatch(c.notes or "", "[^,]+") do
+		k = k + 1
+		if k <= B.n * B.n then B.notes[k] = tonumber(v) or 0 end
+	end
+	P.time = tonumber(c.time) or 0
+	P.hints = tonumber(c.hints) or 0
+	return true
+end
+
+-- does the save hold an unfinished block at this lot?
+function Game.inProgress(G, d, i)
+	local c = G.save.current
+	return c ~= nil and c.d == tostring(d) and c.i == i and (d ~= "daily" or c.day == G.day)
+end
 function Game.dailyDone(G) return G.save.daily.last == G.day end
 
 -- ---------------------------------------------------------------- demo
@@ -101,9 +162,17 @@ function Game.start(G, evs, d, i)
 	local c = (B.n + 1) // 2
 	G.play = {
 		B = B, d = d, i = i, r = c, c = c, mode = "build", acc = 0, note = 1,
-		time = 0, hints = 0, flash = {}, lines = {}, floors = 0,
+		time = 0, hints = 0, flash = {}, block = {}, lines = {}, floors = 0,
 	}
-	for s = 1, 4 * B.n do G.play.lines[s] = Board.lineState(B, s) end
+	local P = G.play
+	P.resumed = restore(G, P)
+	-- the first Village blocks teach: the crane starts where the proof starts,
+	-- and three short coach lines walk through the rules
+	if d == 1 and i <= 2 then
+		P.r, P.c = Board.rc(B, B.order[1])
+		if not P.resumed then P.coach, P.coachT = (i == 1) and 1 or 2, 0 end
+	end
+	for s = 1, 4 * B.n do P.lines[s] = Board.lineState(B, s) end
 	G.state, G.t = "play", 0
 	ev(evs, "state", { state = "play" })
 	ev(evs, "start", { n = B.n })
@@ -138,7 +207,9 @@ local function checkLines(G, evs, cell)
 		local st = Board.lineState(B, s)
 		if st ~= P.lines[s] then
 			P.lines[s] = st
-			if B.clues[s] > 0 and st == "ok" then ev(evs, "line_ok", { slot = s, tier = 2 })
+			if B.clues[s] > 0 and st == "ok" then
+				ev(evs, "line_ok", { slot = s, tier = 2 })
+				if P.coach == 2 then P.coach, P.coachT = 3, 0 end
 			elseif st == "bad" then ev(evs, "line_bad", { slot = s }) end
 		end
 	end
@@ -160,7 +231,9 @@ local function finish(G, evs)
 		if P.time <= P.B.p.par then stars = 3 end
 	end
 	P.stars = stars
+	P.coach = nil
 	local s = G.save
+	s.current = nil
 	local secs = math.floor(P.time + 0.5)
 	P.secs = secs
 	if P.d == "daily" then
@@ -205,18 +278,43 @@ end
 local function tickPlay(G, inp, dt, evs)
 	local P = G.play
 	local B = P.B
-	P.time = P.time + dt
-	for cell, v in pairs(P.flash) do
-		P.flash[cell] = v - dt
-		if P.flash[cell] <= 0 then P.flash[cell] = nil end
+	for _, t in ipairs({ P.flash, P.block }) do
+		for cell, v in pairs(t) do
+			t[cell] = v - dt
+			if t[cell] <= 0 then t[cell] = nil end
+		end
 	end
 
-	if inp.restart then
-		Board.reset(B)
-		for s = 1, 4 * B.n do P.lines[s] = Board.lineState(B, s) end
-		P.time, P.acc = 0, 0
-		ev(evs, "restart")
+	if inp.leave then
+		Game.snapshot(G)
+		G.state, G.focus, G.t = "select", "lots", 0
+		ev(evs, "state", { state = "select" })
+		ev(evs, "save")
 		return
+	end
+	if inp.restart then
+		P.confirm = true
+		ev(evs, "ask")
+		return
+	end
+	if P.confirm then
+		-- restart waits for a yes: A wipes the block, B keeps it
+		if inp.a then
+			Board.reset(B)
+			for s = 1, 4 * B.n do P.lines[s] = Board.lineState(B, s) end
+			P.time, P.acc, P.confirm = 0, 0, nil
+			ev(evs, "restart")
+		elseif inp.b then
+			P.confirm = nil
+			ev(evs, "keep")
+		end
+		return
+	end
+	P.time = P.time + dt
+	if P.coach then
+		P.coachT = P.coachT + dt
+		if P.coach == 1 and Board.built(B) >= #B.p.giv + 3 then P.coach, P.coachT = 2, 0 end
+		if P.coach == 3 and P.coachT > 9 then P.coach = nil end
 	end
 	if inp.hint then
 		local cell = Board.hintCell(B)
@@ -284,10 +382,14 @@ local function tickPlay(G, inp, dt, evs)
 	while P.acc >= step or P.acc <= -step do
 		local dir = P.acc > 0 and 1 or -1
 		P.acc = P.acc - dir * step
+		local old = B.h[cell]
 		local v = Board.step(B, cell, dir)
 		if v then
 			Board.set(B, cell, v)
 			B.notes[cell] = 0
+			-- the dial skipped heights: show the towers that hold them
+			for _, o in ipairs(Board.blockers(B, cell, math.min(old, v), math.max(old, v))) do P.block[o] = 0.6 end
+			Board.clearNotesAlong(B, cell, v)
 			if dir > 0 then
 				P.floors = P.floors + 1
 				G.save.floors = G.save.floors + 1
@@ -298,6 +400,11 @@ local function tickPlay(G, inp, dt, evs)
 			if G.state ~= "play" then return end
 		else
 			P.acc = 0
+			-- a refusal explains itself: the towers that hold the missing heights blink
+			local lo, hi = (dir > 0) and B.h[cell] or 0, (dir > 0) and n + 1 or B.h[cell]
+			if not B.given[cell] then
+				for _, o in ipairs(Board.blockers(B, cell, lo, hi)) do P.block[o] = 0.6 end
+			end
 			ev(evs, "refuse", { cell = cell, given = B.given[cell] })
 			break
 		end
@@ -307,6 +414,7 @@ local function tickPlay(G, inp, dt, evs)
 		local v = Board.step(B, cell, 1)
 		if v == nil and not B.given[cell] then v = 0 end
 		if v and Board.set(B, cell, v) then
+			if v > 0 then Board.clearNotesAlong(B, cell, v) end
 			ev(evs, "floor", { h = v, dir = 1, n = n, tier = 1, cell = cell })
 			afterChange(G, evs, cell)
 		else

@@ -8,15 +8,15 @@ cd "$(dirname "$0")"
 rm -rf poser_src && cp -R source poser_src
 sed -i '' 's/^bundleID=.*/bundleID=de.kaikunze.krankline.poser/; s/^name=.*/name=KranKline Poser/' poser_src/pdxinfo
 cat > poser_src/autoplay.lua <<'LUA'
-local pilot, t, seeded = Pilot.new(9, 0.22), 0, false
+local pilot, t, seeded = Pilot.new(6, 0.4), 0, false
 function AUTOPLAY(G, inp, dt)
 	t = t + dt
 	if not seeded then
 		seeded = true
 		for i = 1, 9 do G.save.solved["2:" .. i] = { t = 100 + i * 7, s = 1 + (i % 3) } end
-		for i = 1, 4 do G.save.solved["1:" .. i] = { t = 50 + i, s = 3 } end
+		for i = 2, 5 do G.save.solved["1:" .. i] = { t = 50 + i, s = 3 } end
 		G.save.feats.first_lot = true; G.save.feats.village = true
-		G.lots[2] = 10
+		G.lots[2] = 10; for i = 1, 3 do G.save.solved["3:" .. i] = { t = 300, s = 2 } end; G.save.floors = 412; G.save.daily.streak = 3; G.save.daily.last = G.day - 1
 	end
 	if G.state == "play" then return Pilot.input(pilot, G, dt) end
 	local out = { crank = 0 }
@@ -25,7 +25,7 @@ function AUTOPLAY(G, inp, dt)
 		-- tour the tabs: Daily, Feats, then the City lots, and start a block
 		if t < 3 then G.tab, G.focus = 1, "tabs"
 		elseif t < 6 then G.tab, G.focus, G.featCursor = 6, "lots", 2
-		else G.tab, G.focus = 3, "lots" end
+		else G.tab, G.focus = 2, "lots"; G.lots[1] = 1 end
 		if t > 9 then out.a = true; t = 0 end
 	end
 	if G.state == "solved" and G.t > Game.ceremonyEnd(G) + 3 then out.a = true; t = 0 end

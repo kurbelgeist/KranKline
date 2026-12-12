@@ -11,8 +11,6 @@ Art = {}
 local W <const>, B <const> = gfx.kColorWhite, gfx.kColorBlack
 local GREY <const> = { 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55 }
 local DARK <const> = { 0x88, 0x00, 0x22, 0x00, 0x88, 0x00, 0x22, 0x00 }
--- black pixels on a checker mask: laid over white, it greys it out
-local VEIL <const> = { 0, 0, 0, 0, 0, 0, 0, 0, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55 }
 
 Art.fonts = {}
 function Art.init()
@@ -108,9 +106,11 @@ local function roof(x, y, cs, hv, n, given, invert, font)
 	gfx.setColor(W)
 	gfx.fillRect(rx, ry, rs, rs)
 	if given then
+		-- a pre-built tower: a black roof inside a white rim, its digit white
 		gfx.setColor(B)
-		gfx.drawRect(rx + 2, ry + 2, rs - 4, rs - 4)
+		gfx.fillRect(rx + 2, ry + 2, rs - 4, rs - 4)
 		gfx.setColor(W)
+		invert = not invert
 	end
 	if invert then
 		gfx.setColor(B)
@@ -138,10 +138,11 @@ local function clueText(L, s, x, y, state, active, t)
 	end
 	Art.text(str, x, y - fh // 2, f, "center")
 	if state == "ok" then
-		-- a finished clue goes grey: black checker over the white digit
-		gfx.setPattern(VEIL)
-		gfx.fillRect(x - 7, y - fh // 2, 14, fh)
+		-- a finished clue is struck through, the digit stays solid
 		gfx.setColor(W)
+		gfx.setLineWidth(2)
+		gfx.drawLine(x - 7, y + 4, x + 7, y - 4)
+		gfx.setLineWidth(1)
 	end
 	if active then
 		gfx.setColor(W)
@@ -159,9 +160,6 @@ function Art.board(P, t, frac)
 	local cursor = Board.cell(Bd, P.r, P.c)
 
 	-- the block: a faint street grid
-	gfx.setColor(W)
-	gfx.setPattern(DARK)
-	gfx.fillRect(x0, y0, L.size, L.size)
 	gfx.setColor(W)
 	gfx.setLineWidth(1)
 	gfx.drawRect(x0 - 2, y0 - 2, L.size + 4, L.size + 4)
@@ -199,6 +197,17 @@ function Art.board(P, t, frac)
 				end
 			end
 		end
+	end
+
+	-- towers that made the dial skip or refuse blink a frame
+	if (t * 10) % 2 < 1.2 then
+		gfx.setColor(W)
+		gfx.setLineWidth(2)
+		for i in pairs(P.block) do
+			local r, c = Board.rc(Bd, i)
+			gfx.drawRect(x0 + (c - 1) * cs + 1, y0 + (r - 1) * cs + 1, cs - 2, cs - 2)
+		end
+		gfx.setLineWidth(1)
 	end
 
 	-- clues
