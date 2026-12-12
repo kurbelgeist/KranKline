@@ -75,6 +75,37 @@ ok(Board.lineState(L, 1) == (L.clues[1] > 0 and "ok" or "ok"), "a solved line re
 L.h[1], L.h[2] = L.h[2], L.h[1]
 ok(not Board.solved(L), "a swapped pair is not solved")
 
+-- Kai's screenshot (Village 1): row 1 built 4 3 2 1 under a left clue of 4
+local K = Board.new(Districts[1].puzzles[1])
+for c = 1, 4 do K.h[c] = 5 - c end
+ok(Board.lineState(K, 9) == "bad" and Board.lineState(K, 13) == "bad", "a reversed full row reads bad from both ends")
+-- column 4 holding 1 on top under a top clue of 1 is dead before it is full
+local D1 = Board.new(Districts[1].puzzles[1])
+D1.h[4] = 1
+ok(Board.lineState(D1, 4) == "dead", "a 1 clue facing a short tower is dead at once")
+ok(Board.wrong("dead") and Board.wrong("bad") and not Board.wrong("open"), "wrong covers bad and dead")
+D1.h[4] = 4
+ok(Board.lineState(D1, 4) == "ok" or Board.lineState(D1, 4) == "open", "the right tower keeps it alive")
+-- left clue 4 with a 4 at the near end: dead; with a 1 there: open
+local D2 = Board.new(Districts[1].puzzles[1])
+D2.h[1] = 4
+ok(Board.lineState(D2, 9) == "dead", "a 4 next to a clue of 4 is dead")
+D2.h[1] = 1
+ok(Board.lineState(D2, 9) == "open", "a 1 next to a clue of 4 is open")
+-- "dead" never fires on the way to any shipped solution: build every block in
+-- proof order and check no clue goes wrong on the way
+local falseAlarm = 0
+for _, Dd in ipairs(Districts) do
+	for _, pz in ipairs(Dd.puzzles) do
+		local W = Board.new(pz)
+		for _, cell in ipairs(W.order) do
+			W.h[cell] = W.sol[cell]
+			for s = 1, 4 * W.n do if Board.wrong(Board.lineState(W, s)) then falseAlarm = falseAlarm + 1 end end
+		end
+	end
+end
+ok(falseAlarm == 0, "no clue reads wrong while building any shipped solution (" .. falseAlarm .. ")")
+
 -- hints walk the proof and fix wrong towers in the way
 local H = Board.new(Districts[2].puzzles[5])
 local steps = 0

@@ -130,10 +130,19 @@ local function clueText(L, s, x, y, state, active, t)
 	local f = Art.fonts.bold
 	local fh = f:getHeight()
 	local str = tostring(s)
-	if state == "bad" and (t * 4) % 2 < 1.3 then
+	if state == "bad" or state == "dead" then
+		-- a clue that cannot come true: a solid white plate with a black digit and
+		-- a cross in its corner, shaking its head
+		local j = ((t * 12) % 4 < 2) and -1 or 1
+		if (t * 1.5) % 2 > 1 then j = 0 end
+		local bx, by = x - 9 + j, y - fh // 2 - 2
 		gfx.setColor(W)
-		gfx.fillRect(x - 8, y - fh // 2 - 1, 16, fh + 1)
-		Art.text(str, x, y - fh // 2, f, "center", true)
+		gfx.fillRect(bx, by, 18, fh + 3)
+		Art.text(str, x + j, y - fh // 2, f, "center", true)
+		gfx.setColor(B)
+		gfx.setLineWidth(1)
+		gfx.drawLine(bx + 12, by + 2, bx + 16, by + 6)
+		gfx.drawLine(bx + 16, by + 2, bx + 12, by + 6)
 		return
 	end
 	Art.text(str, x, y - fh // 2, f, "center")
@@ -148,6 +157,18 @@ local function clueText(L, s, x, y, state, active, t)
 		gfx.setColor(W)
 		gfx.fillRect(x - 5, y + fh // 2 + 1, 10, 2)
 	end
+end
+
+-- where a clue slot's digit sits on screen (centre)
+function Art.cluePos(L, n, slot)
+	local side, k = (slot - 1) // n, (slot - 1) % n + 1
+	local cs, x0, y0 = L.cs, L.x0, L.y0
+	local cx = x0 + (k - 1) * cs + cs // 2
+	local cy = y0 + (k - 1) * cs + cs // 2
+	if side == 0 then return cx, y0 - 11
+	elseif side == 1 then return cx, y0 + L.size + 11
+	elseif side == 2 then return x0 - 12, cy
+	else return x0 + L.size + 12, cy end
 end
 
 function Art.board(P, t, frac)
@@ -222,6 +243,15 @@ function Art.board(P, t, frac)
 		if Bd.clues[s4] > 0 then clueText(L, Bd.clues[s4], x0 + L.size + 12, cy, P.lines[s4], s4 == right, t) end
 	end
 
+	-- the first coach plate rings the clue it talks about
+	if P.coach == 1 and P.coachSlot then
+		local px, py = Art.cluePos(L, n, P.coachSlot)
+		gfx.setColor(W)
+		gfx.setLineWidth(2)
+		gfx.drawCircleAtPoint(px, py, 12 + math.floor((math.sin(t * 5) + 1) * 1.5))
+		gfx.setLineWidth(1)
+	end
+
 	-- the crane cursor: a bold frame, its corners breathing
 	local r, c = P.r, P.c
 	local x, y = x0 + (c - 1) * cs, y0 + (r - 1) * cs
@@ -256,9 +286,9 @@ end
 -- tower that can already be seen
 local function pips(x, y, clue, seen)
 	for k = 1, clue do
-		local px = x + ((k - 1) % 4) * 5
-		local py = y + ((k - 1) // 4) * 5
-		if k <= seen then gfx.fillRect(px, py, 4, 4) else gfx.drawRect(px, py, 4, 4) end
+		local px = x + ((k - 1) % 4) * 6
+		local py = y + ((k - 1) // 4) * 6
+		if k <= seen then gfx.fillRect(px, py, 5, 5) else gfx.drawRect(px, py, 5, 5) end
 	end
 end
 
@@ -277,9 +307,12 @@ local function badge(x, y, clue, seen, state, arrow, lit, t)
 	local ey = y + 24
 	if arrow > 0 then gfx.fillTriangle(x + 7, ey, x + 7, ey + 6, x + 13, ey + 3)
 	else gfx.fillTriangle(x + 13, ey, x + 13, ey + 6, x + 7, ey + 3) end
-	local over = state == "bad"
-	if over and (t * 4) % 2 < 1.3 then gfx.drawRect(x - 2, y - 2, 24, 24) end
-	pips(x + 1, y + 34, math.min(clue, 8), math.min(seen, clue))
+	if state == "bad" or state == "dead" then
+		gfx.setLineWidth(2)
+		gfx.drawRect(x - 2, y - 2, 24, 24)
+		gfx.setLineWidth(1)
+	end
+	pips(x - 1, y + 34, math.min(clue, 8), math.min(seen, clue))
 end
 
 -- one line of the block as a skyline: from the near end's clue to the far end's
@@ -377,6 +410,30 @@ function Art.street(Bd, cells, slotA, slotB, y, h, cursorCell, frac, t, mode, li
 	for _ in pairs(seenB) do sb = sb + 1 end
 	badge(x0, y + 4, ca, sa, lineStates[slotA], 1, nearA and ca > 0, t)
 	badge(x1 - 20, y + 4, cb, sb, lineStates[slotB], -1, (not nearA) and cb > 0, t)
+
+	-- a clue that cannot come true says why, in words, above the skyline
+	local first, second = slotA, slotB
+	if not nearA then first, second = slotB, slotA end
+	for _, s in ipairs({ first, second }) do
+		local st = lineStates[s]
+		if st == "bad" or st == "dead" then
+			local clue = Bd.clues[s]
+			local msg
+			if st == "bad" then
+				local seenN = (s == slotA) and sa or sb
+				msg = "sees " .. seenN .. ", needs " .. clue
+			else
+				msg = "can't make " .. clue .. " now"
+			end
+			local f = Art.fonts.small
+			local mx = (x0 + x1) // 2
+			local w = f:getTextWidth(msg) + 10
+			gfx.setColor(W)
+			gfx.fillRoundRect(mx - w // 2, y + 6, w, f:getHeight() + 4, 3)
+			Art.text(msg, mx, y + 8, f, "center", true)
+			break
+		end
+	end
 end
 
 -- ------------------------------------------------------------------ the iso city

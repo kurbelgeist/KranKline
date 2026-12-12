@@ -62,14 +62,60 @@ function Board.seen(B, slot)
 	return count, full
 end
 
--- "none" (no clue), "open", "ok" or "bad" (line full and the count is wrong)
+-- can the empty lots of a line still be filled (with the heights the line lacks)
+-- so the clue comes true? A depth-first search from the clue side, pruned on
+-- the count: too many seen, or too few rises left to reach the clue.
+local function reachable(B, slot)
+	local n, clue = B.n, B.clues[slot]
+	local cells = Board.lineCells(B, slot)
+	local hs, mask = {}, (1 << n) - 1
+	for k = 1, n do
+		hs[k] = B.h[cells[k]]
+		if hs[k] > 0 then mask = mask & ~(1 << (hs[k] - 1)) end
+	end
+	-- memo on (lot, tallest so far, count, heights still free): a line has
+	-- at most 7 lots, so the search stays a few hundred states
+	local seen = {}
+	local function go(k, top, count, free)
+		if count > clue then return false end
+		if k > n or top == n then return count == clue end
+		if count + (n - k + 1) < clue then return false end
+		local key = ((k * 8 + top) * 8 + count) * 128 + free
+		local m = seen[key]
+		if m ~= nil then return m end
+		local r = false
+		local h = hs[k]
+		if h > 0 then
+			r = go(k + 1, h > top and h or top, h > top and count + 1 or count, free)
+		else
+			for v = 1, n do
+				local bit = 1 << (v - 1)
+				if free & bit ~= 0 then
+					if v > top then r = go(k + 1, v, count + 1, free & ~bit)
+					else r = go(k + 1, top, count, free & ~bit) end
+					if r then break end
+				end
+			end
+		end
+		seen[key] = r
+		return r
+	end
+	return go(1, 0, 0, mask)
+end
+
+-- "none" (no clue), "open", "ok", "bad" (line full and the count is wrong) or
+-- "dead" (not full yet, but no way left to fill it makes the clue true)
 function Board.lineState(B, slot)
 	local clue = B.clues[slot]
 	local count, full = Board.seen(B, slot)
 	if clue == 0 then return full and "ok" or "none" end
-	if not full then return "open" end
-	return count == clue and "ok" or "bad"
+	if full then return count == clue and "ok" or "bad" end
+	if count == 0 then return "open" end
+	return reachable(B, slot) and "open" or "dead"
 end
+
+-- true for the two states that mean "this clue cannot come true as built"
+function Board.wrong(state) return state == "bad" or state == "dead" end
 
 -- heights already standing in a cell's row or column (not counting itself)
 local function used(B, cell)

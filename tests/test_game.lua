@@ -139,6 +139,30 @@ if other3 and not B3.given[cell3] then
 	ok(B3.h[cell3] >= 2 and P3.block[other3], "skipping a height blinks the tower that holds it")
 end
 ok(P3.coach == 1, "Village 1 coaches")
+-- plate 1 rings a clue that tells its whole line, and the crane starts next to it
+local G4 = Game.new({ day = 5 })
+Game.start(G4, {}, 1, 1)
+local P4 = G4.play
+local B4 = P4.B
+ok(P4.coachSlot and (B4.clues[P4.coachSlot] == B4.n or B4.clues[P4.coachSlot] == 1), "plate 1 rings a full-count or a 1 clue")
+ok(Board.cell(B4, P4.r, P4.c) == Board.lineCells(B4, P4.coachSlot)[1], "the crane starts on the ringed clue's first lot")
+-- building that line wrong reports it once, then building it right moves the coach on
+local cells4 = Board.lineCells(B4, P4.coachSlot)
+local bads = 0
+local function put(cell, v)
+	P4.r, P4.c = Board.rc(B4, cell)
+	B4.h[cell] = v
+	local evs = Game.tick(G4, { crank = 0 }, DT)
+	-- tick does not see raw writes; nudge the line check the way a build does
+	Game.recheck(G4, evs, cell)
+	for _, e in ipairs(evs) do if e.kind == "line_bad" then bads = bads + 1 end end
+end
+for k, cell in ipairs(cells4) do if not B4.given[cell] then put(cell, B4.n + 1 - B4.sol[cell] > 0 and ((B4.sol[cell] % B4.n) + 1) or 1) end end
+ok(bads >= 1, "a wrong ringed line buzzes")
+ok(P4.coach == 1, "plate 1 stays while its line is wrong")
+for k, cell in ipairs(cells4) do B4.h[cell] = 0 end
+for k, cell in ipairs(cells4) do put(cell, B4.sol[cell]) end
+ok(P4.coach == 2, "building the ringed line right moves to plate 2")
 -- notes along a line drop when a tower of that height goes up
 local N3 = Board.new(Districts[2].puzzles[2])
 for i = 1, 25 do N3.notes[i] = 31 end

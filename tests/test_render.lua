@@ -109,8 +109,21 @@ taps.a = true; frames(1)
 ok(game.state == "play", "A on Village lot 1 starts a block")
 ok(menu.hint and menu.restart and menu.leave and not menu.music and not menu.crank, "the play menu offers hint, restart and leave (3 items max)")
 ok(game.play.coach == 1, "Village 1 opens with the coach plate")
+-- a reversed first row (Kai's screenshot) draws its crossed clues and the street message
+do
+	local Pp = game.play
+	local slot = Pp.coachSlot
+	local cells = Board.lineCells(Pp.B, slot)
+	for k, cell in ipairs(cells) do Pp.B.h[cell] = Pp.B.n + 1 - k end
+	for s = 1, 4 * Pp.B.n do Pp.lines[s] = Board.lineState(Pp.B, s) end
+	ok(Board.wrong(Pp.lines[slot]), "the reversed row reads wrong")
+	frames(30)
+	for k, cell in ipairs(cells) do Pp.B.h[cell] = 0 end
+	for s = 1, 4 * Pp.B.n do Pp.lines[s] = Board.lineState(Pp.B, s) end
+	frames(90) -- let the towers glide back down
+end
 game.play.coach = nil
-ok(textsIn(1) <= 4 + 4 * 4 + 4, "gameplay HUD text: 4 plus the board's own clues")
+local tN = textsIn(1); ok(tN <= 4 + 4 * 4 + 4, "gameplay HUD text: 4 plus the board's own clues")
 frames(10, 15)
 ok(game.play.B.h[Board.cell(game.play.B, game.play.r, game.play.c)] >= 0, "cranking in play draws the rising floor")
 taps.b = true; frames(5, 10)

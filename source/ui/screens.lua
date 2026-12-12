@@ -306,7 +306,7 @@ function Ui.play(G, dt)
 
 	-- the first Village blocks: a coach plate over the column view
 	if P.coach then
-		local lines = Ui.COACH[P.coach]
+		local lines = Ui.coachLines(P)
 		gfx.setColor(B)
 		gfx.fillRect(x, 129, 164, 111)
 		gfx.setColor(W)
@@ -327,10 +327,28 @@ end
 
 -- coach lines: short enough for the 164 px panel in the small font
 Ui.COACH = {
-	{ "Every row and column", "gets one tower of", "each height.", "", "Crank to build up." },
-	{ "A clue counts the", "towers seen from it.", "Tall hides short.", "", "The skylines above", "show what each sees." },
-	{ "Struck clue: done.", "B: pencil notes.", "Menu: hint, leave.", "", "Build the block!" },
+	{ "A clue counts towers", "seen from it. Tall", "hides short.", "", "Crank to build up." },
+	{ "Each height once per", "row and column.", "", "The skylines above", "show what each sees." },
+	{ "Struck clue: done.", "Crossed clue: wrong.", "B: pencil notes.", "Menu: hint, leave.", "", "Build the block!" },
 }
+
+-- plate 1 explains the ringed clue on this very block
+function Ui.coachLines(P)
+	local lines = Ui.COACH[P.coach]
+	if P.coach ~= 1 or not P.coachSlot then return lines end
+	local n, clue = P.B.n, P.B.clues[P.coachSlot]
+	local out = { lines[1], lines[2], lines[3], "" }
+	if clue == n then
+		local rise = {}
+		for v = 1, n do rise[v] = tostring(v) end
+		out[5] = "Ringed " .. n .. " sees all " .. n .. ":"
+		out[6] = "they rise " .. table.concat(rise, " ") .. "."
+	else
+		out[5] = "Ringed 1 sees one:"
+		out[6] = "the " .. n .. " stands by it."
+	end
+	return out
+end
 
 -- ------------------------------------------------------------------ solved
 

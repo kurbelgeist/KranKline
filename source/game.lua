@@ -171,11 +171,31 @@ function Game.start(G, evs, d, i)
 	if d == 1 and i <= 2 then
 		P.r, P.c = Board.rc(B, B.order[1])
 		if not P.resumed then P.coach, P.coachT = (i == 1) and 1 or 2, 0 end
+		if i == 1 then
+			-- plate 1 rings one clue that tells its whole line: the full count
+			-- (towers rise 1..n), else a 1 (the n stands next to it). A resumed
+			-- block still gets it while that line is not right yet.
+			local slot = Game.teachingClue(Board.new(p))
+			if slot and Board.lineState(B, slot) ~= "ok" then
+				P.coach, P.coachT, P.coachSlot = 1, 0, slot
+				if not P.resumed then P.r, P.c = Board.rc(B, Board.lineCells(B, slot)[1]) end
+			end
+		end
 	end
 	for s = 1, 4 * B.n do P.lines[s] = Board.lineState(B, s) end
 	G.state, G.t = "play", 0
 	ev(evs, "state", { state = "play" })
 	ev(evs, "start", { n = B.n })
+end
+
+-- the clue the first coach plate points at: a full count first, then a 1
+function Game.teachingClue(B)
+	for _, want in ipairs({ B.n, 1 }) do
+		for s = 1, 4 * B.n do
+			if B.clues[s] == want and Board.lineState(B, s) == "open" then return s end
+		end
+	end
+	return nil
 end
 
 local function cursorCell(P) return Board.cell(P.B, P.r, P.c) end
@@ -205,15 +225,20 @@ local function checkLines(G, evs, cell)
 	local B = P.B
 	for _, s in ipairs({ Board.slotsOf(B, cell) }) do
 		local st = Board.lineState(B, s)
-		if st ~= P.lines[s] then
+		local prev = P.lines[s]
+		if st ~= prev then
 			P.lines[s] = st
 			if B.clues[s] > 0 and st == "ok" then
 				ev(evs, "line_ok", { slot = s, tier = 2 })
-				if P.coach == 2 then P.coach, P.coachT = 3, 0 end
-			elseif st == "bad" then ev(evs, "line_bad", { slot = s }) end
+				if P.coach == 1 and s == P.coachSlot then P.coach, P.coachT = 2, 0
+				elseif P.coach == 2 and P.coachT > 1 then P.coach, P.coachT = 3, 0 end
+			elseif Board.wrong(st) and not Board.wrong(prev) then ev(evs, "line_bad", { slot = s }) end
 		end
 	end
 end
+
+-- re-read a lot's four clues after a change made outside the dial (tests)
+function Game.recheck(G, evs, cell) checkLines(G, evs, cell) end
 
 local function award(G, evs, id)
 	if G.save.feats[id] then return end
@@ -313,7 +338,8 @@ local function tickPlay(G, inp, dt, evs)
 	P.time = P.time + dt
 	if P.coach then
 		P.coachT = P.coachT + dt
-		if P.coach == 1 and Board.built(B) >= #B.p.giv + 3 then P.coach, P.coachT = 2, 0 end
+		-- plate 1 waits for its ringed line; a block without one moves on after 3 towers
+		if P.coach == 1 and not P.coachSlot and Board.built(B) >= #B.p.giv + 3 then P.coach, P.coachT = 2, 0 end
 		if P.coach == 3 and P.coachT > 9 then P.coach = nil end
 	end
 	if inp.hint then
