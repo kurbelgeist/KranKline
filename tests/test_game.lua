@@ -169,6 +169,75 @@ for i = 1, 25 do N3.notes[i] = 31 end
 Board.clearNotesAlong(N3, 1, 3)
 ok(not Board.hasNote(N3, 2, 3) and not Board.hasNote(N3, 6, 3) and Board.hasNote(N3, 7, 3), "building a 3 clears 3-notes in its row and column only")
 
+-- every unfinished block keeps its own slot; untouched blocks write nothing
+local GS = Game.new({ day = 30 })
+GS.save.solved["1:1"] = { t = 1, s = 1 }; GS.save.solved["1:2"] = { t = 1, s = 1 }
+local function buildOne(G)
+	local B = G.play.B
+	for c = 1, B.n * B.n do if not B.given[c] and B.h[c] == 0 then B.h[c] = 1; return c end end
+end
+Game.start(GS, {}, 1, 1)
+local c1 = buildOne(GS)
+step(GS, { crank = 0, leave = true })
+Game.start(GS, {}, 1, 2)
+step(GS, { crank = 0, leave = true })
+ok(GS.save.wip["1:1"] and not GS.save.wip["1:2"], "leaving an untouched block writes no slot")
+Game.start(GS, {}, 1, 2)
+buildOne(GS)
+step(GS, { crank = 0, leave = true })
+Game.start(GS, {}, 1, 1)
+ok(GS.play.resumed and GS.play.B.h[c1] == 1, "starting another block does not wipe the first one's slot")
+local slots = 0
+for _ in pairs(GS.save.wip) do slots = slots + 1 end
+ok(slots == 2 and Game.inProgress(GS, 1, 1) and Game.inProgress(GS, 1, 2), "two blocks in progress, two slots")
+step(GS, { crank = 0, leave = true })
+for k = 1, 14 do
+	GS.save.wip["4:" .. k] = { h = "1", notes = "0", time = 0, hints = 0, seq = 0 }
+end
+Game.start(GS, {}, 1, 1)
+Game.snapshot(GS)
+slots = 0
+for _ in pairs(GS.save.wip) do slots = slots + 1 end
+ok(slots == Game.WIP_MAX and GS.save.wip["1:1"], "at most WIP_MAX slots, the oldest go first")
+-- solving drops only that block's slot
+local pilotS = Pilot.new(20, 0.05)
+for _ = 1, 3000 do
+	if GS.state ~= "play" then break end
+	step(GS, Pilot.input(pilotS, GS, DT))
+end
+local left = 0
+for _ in pairs(GS.save.wip) do left = left + 1 end
+ok(GS.state == "solved" and not GS.save.wip["1:1"] and left == Game.WIP_MAX - 1, "solving drops only that block's slot")
+
+-- a daily left open across midnight belongs to the day it was drawn for
+local GM = Game.new({ day = 40000 })
+Game.start(GM, {}, "daily", 0)
+buildOne(GM)
+Game.setDay(GM, 40001) -- gameWillResume re-reads the date after midnight
+Game.snapshot(GM)
+ok(GM.save.wip["daily:40000"] and not GM.save.wip["daily:40001"], "the daily snapshot keeps the day it was started for")
+local pilotM = Pilot.new(25, 0.03)
+for _ = 1, 6000 do
+	if GM.state ~= "play" then break end
+	step(GM, Pilot.input(pilotM, GM, DT))
+end
+ok(GM.state == "solved" and GM.save.daily.last == 40000 and not GM.save.wip["daily:40000"], "a daily finished after midnight counts for its own day")
+
+-- the select screen never banks crank residue across a focus change or a d-pad move
+local GR = Game.new({ day = 5 })
+step(GR, { crank = 0, any = true, a = true })
+GR.focus, GR.tab = "tabs", 2
+step(GR, { crank = Const.SELECT_STEP * 1.5 })
+ok(GR.selAcc ~= 0, "residue banks on the tabs")
+step(GR, { crank = 0, downP = true })
+ok(GR.focus == "lots" and GR.selAcc == 0, "returning focus to the lots spends the residue")
+step(GR, { crank = Const.SELECT_STEP * 0.8 })
+step(GR, { crank = 0, downP = true })
+ok(GR.selAcc == 0, "a d-pad move spends the residue")
+local lot = GR.lots[1]
+step(GR, { crank = Const.SELECT_STEP * 0.3 })
+ok(GR.lots[1] == lot, "a small turn after the move does not jump a lot")
+
 -- randomized input never errors, in every state (SKILL §5)
 math.randomseed(7)
 local keys = { "upP", "downP", "leftP", "rightP", "a", "b", "up", "down", "left", "right", "any" }

@@ -28,7 +28,8 @@ end
 function Ui.effects(dt)
 	if shakeT > 0 then
 		shakeT = shakeT - dt
-		local a = math.floor(shakeA * shakeT / 0.25 + 0.5)
+		-- the last frame can overshoot below 0: never hand math.random an empty interval
+		local a = math.max(0, math.floor(shakeA * shakeT / 0.25 + 0.5))
 		pd.display.setOffset(math.random(-a, a), math.random(-a, a))
 		if shakeT <= 0 then shakeA = 0; pd.display.setOffset(0, 0) end
 	end

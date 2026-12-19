@@ -162,7 +162,7 @@ ok(game.play.confirm and Board.built(game.play.B) == built, "restart from the me
 taps.b = true; frames(2)
 ok(not game.play.confirm and Board.built(game.play.B) == built, "B keeps the block")
 menu.leave(); frames(2)
-ok(game.state == "select" and saved.current and saved.current.i == 3, "leave returns to the lots and saves the block in progress")
+ok(game.state == "select" and saved.wip and saved.wip["2:3"], "leave returns to the lots and saves the block in progress")
 ok(menuItems <= 3, "never more than three system menu items (" .. menuItems .. ")")
 playdate.gameWillPause()
 Game.start(game, {}, 2, 3)
@@ -170,7 +170,20 @@ ok(Board.built(game.play.B) == built and game.play.resumed, "reopening the lot r
 -- a mangled save loads safely
 saved = { preset = "Z", daily = { streak = "x" }, solved = { ["1:1"] = { t = 5 }, ["1:2"] = 7 }, current = { d = 3 } }
 local s2 = Store.load()
-ok(s2.preset == Const.PRESET_DEFAULT and s2.daily.best == 0 and next(s2.solved) == nil and s2.current == nil, "Store.load cleans a mangled save")
+ok(s2.preset == Const.PRESET_DEFAULT and s2.daily.best == 0 and next(s2.solved) == nil and next(s2.wip) == nil, "Store.load cleans a mangled save")
+saved = { wip = { ["1:2"] = { h = 7, notes = {}, time = "x" }, [3] = {} } }
+s2 = Store.load()
+ok(s2.wip["1:2"] and s2.wip["1:2"].h == "" and s2.wip["1:2"].time == 0 and s2.wip[3] == nil, "Store.load cleans mangled block slots")
+-- a 1.0 save held one block in `current`; it must survive the update into its slot
+saved = { current = { d = "3", i = 4, day = 20799, h = "1,2", notes = "0,0", time = 61, hints = 1 } }
+s2 = Store.load()
+ok(s2.wip["3:4"] and s2.wip["3:4"].h == "1,2" and s2.wip["3:4"].time == 61, "a 1.0 save's block in progress moves into its slot")
+saved = { current = { d = "daily", i = 0, day = 20799, h = "1", notes = "0", time = 5, hints = 0 } }
+s2 = Store.load()
+ok(s2.wip["daily:20799"] and s2.wip["daily:20799"].time == 5, "a 1.0 save's daily in progress moves into its day's slot")
+-- the shake's last frame can land below zero; the offset must never ask for an empty interval
+local shook = pcall(function() Ui.shake(3); Ui.effects(0.245); Ui.effects(0.05) end)
+ok(shook, "a shake overshooting its end does not crash math.random")
 
 -- randomized input through the real loop
 math.randomseed(11)

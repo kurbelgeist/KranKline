@@ -28,6 +28,7 @@ function Game.new(opts)
 	save.daily = save.daily or { last = -1, streak = 0, best = 0 }
 	save.feats = save.feats or {}
 	save.floors = save.floors or 0
+	save.wip = save.wip or {}
 	local G = {
 		state = "title", t = 0, save = save, day = opts.day or 0,
 		preset = Const.PRESETS[opts.preset] and opts.preset or Const.PRESET_DEFAULT,
@@ -84,21 +85,46 @@ function Game.featProgress(G, id)
 	return nil
 end
 
--- the block in progress, kept in the save so a quit, a sleep or a dead battery
--- never costs a twenty-minute Metro block
+-- every unfinished block keeps its own slot in the save (save.wip, keyed by
+-- block), so a quit, a sleep, a dead battery or a peek at another lot never
+-- costs a twenty-minute Metro block. At most Game.WIP_MAX slots; the oldest
+-- goes first. An untouched block writes nothing.
+Game.WIP_MAX = 12
+
+local function wipKey(d, i, day)
+	if d == "daily" then return "daily:" .. tostring(day) end
+	return tostring(d) .. ":" .. tostring(i)
+end
+Game.wipKey = wipKey
+
 function Game.snapshot(G)
 	local P = G.play
 	if G.state ~= "play" or not P then return end
+	local B = P.B
 	local h, notes = {}, {}
-	for i = 1, P.B.n * P.B.n do h[i] = P.B.h[i]; notes[i] = P.B.notes[i] end
-	G.save.current = { d = tostring(P.d), i = P.i, day = G.day, h = table.concat(h, ","),
-		notes = table.concat(notes, ","), time = P.time, hints = P.hints }
+	local touched = false
+	for i = 1, B.n * B.n do
+		h[i] = B.h[i]; notes[i] = B.notes[i]
+		if (B.h[i] ~= 0 and not B.given[i]) or (B.notes[i] or 0) ~= 0 then touched = true end
+	end
+	local wip = G.save.wip
+	local k = wipKey(P.d, P.i, P.day or G.day)
+	if not touched then wip[k] = nil return end
+	G.save.wipSeq = (G.save.wipSeq or 0) + 1
+	wip[k] = { h = table.concat(h, ","), notes = table.concat(notes, ","), time = P.time,
+		hints = P.hints, seq = G.save.wipSeq }
+	-- keep the newest slots only
+	local keys = {}
+	for kk in pairs(wip) do keys[#keys + 1] = kk end
+	if #keys > Game.WIP_MAX then
+		table.sort(keys, function(a, b) return (wip[a].seq or 0) < (wip[b].seq or 0) end)
+		for j = 1, #keys - Game.WIP_MAX do wip[keys[j]] = nil end
+	end
 end
 
 local function restore(G, P)
-	local c = G.save.current
-	if not c or c.d ~= tostring(P.d) or c.i ~= P.i then return false end
-	if P.d == "daily" and c.day ~= G.day then return false end
+	local c = G.save.wip[wipKey(P.d, P.i, P.day or G.day)]
+	if not c then return false end
 	local B = P.B
 	local k = 0
 	for v in string.gmatch(c.h or "", "[^,]+") do
@@ -118,8 +144,7 @@ end
 
 -- does the save hold an unfinished block at this lot?
 function Game.inProgress(G, d, i)
-	local c = G.save.current
-	return c ~= nil and c.d == tostring(d) and c.i == i and (d ~= "daily" or c.day == G.day)
+	return G.save.wip[wipKey(d, i, G.day)] ~= nil
 end
 function Game.dailyDone(G) return G.save.daily.last == G.day end
 
@@ -162,6 +187,7 @@ function Game.start(G, evs, d, i)
 	local c = (B.n + 1) // 2
 	G.play = {
 		B = B, d = d, i = i, r = c, c = c, mode = "build", acc = 0, note = 1,
+		day = (d == "daily") and G.day or nil, -- the day this daily was drawn for
 		time = 0, hints = 0, flash = {}, block = {}, lines = {}, floors = 0,
 	}
 	local P = G.play
@@ -258,14 +284,16 @@ local function finish(G, evs)
 	P.stars = stars
 	P.coach = nil
 	local s = G.save
-	s.current = nil
+	s.wip[wipKey(P.d, P.i, P.day or G.day)] = nil
 	local secs = math.floor(P.time + 0.5)
 	P.secs = secs
 	if P.d == "daily" then
-		local D = s.daily
-		if D.last ~= G.day then
-			D.streak = (D.last == G.day - 1) and D.streak + 1 or 1
-			D.last = G.day
+		-- the day the block was drawn for, not today: a daily left open across
+		-- midnight counts for the day it belongs to
+		local D, day = s.daily, P.day or G.day
+		if D.last < day then
+			D.streak = (D.last == day - 1) and D.streak + 1 or 1
+			D.last = day
 		end
 		P.newBest = D.best == 0 or secs < D.best
 		if P.newBest then D.best = secs end
@@ -312,7 +340,7 @@ local function tickPlay(G, inp, dt, evs)
 
 	if inp.leave then
 		Game.snapshot(G)
-		G.state, G.focus, G.t = "select", "lots", 0
+		G.state, G.focus, G.t, G.selAcc = "select", "lots", 0, 0
 		ev(evs, "state", { state = "select" })
 		ev(evs, "save")
 		return
@@ -461,6 +489,8 @@ end
 local function tickSelect(G, inp, dt, evs)
 	local mv = dirs(G, inp, dt)
 	local tab = TABS[G.tab]
+	-- a d-pad move spends any half-turned crank (bug class "half-turn banked")
+	if mv.up or mv.down or mv.left or mv.right then G.selAcc = 0 end
 	if G.focus == "tabs" then
 		G.selAcc = G.selAcc + (inp.crank or 0)
 		local turn = 0
@@ -475,7 +505,7 @@ local function tickSelect(G, inp, dt, evs)
 			if TABS[G.tab] == "daily" and inp.a then
 				Game.start(G, evs, "daily", 0)
 			else
-				G.focus = "lots"
+				G.focus, G.selAcc = "lots", 0
 				ev(evs, "focus")
 			end
 		elseif inp.b then
@@ -552,7 +582,7 @@ local function tickSolved(G, inp, dt, evs)
 			G.lots[P.d] = P.i + 1
 			Game.start(G, evs, P.d, P.i + 1)
 		else
-			G.state, G.focus = "select", "lots"
+			G.state, G.focus, G.selAcc = "select", "lots", 0
 			if P.d ~= "daily" then G.lots[P.d] = math.min(#Districts[P.d].puzzles, P.i + 1) end
 			ev(evs, "state", { state = "select" })
 		end
@@ -567,7 +597,7 @@ function Game.tick(G, inp, dt)
 	if G.state == "title" then
 		tickDemo(G, dt)
 		if inp.any or math.abs(inp.crank or 0) > 20 then
-			G.state, G.t, G.focus = "select", 0, "lots"
+			G.state, G.t, G.focus, G.selAcc = "select", 0, "lots", 0
 			local w = -Const.REPEAT_DELAY
 			G.rep = { up = w, down = w, left = w, right = w } -- the start press is not a move
 			ev(evs, "state", { state = "select" })
