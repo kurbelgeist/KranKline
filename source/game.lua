@@ -76,7 +76,11 @@ function Game.featProgress(G, id)
 	if districts[id] then return Game.solvedIn(G, districts[id]), #Districts[districts[id]].puzzles end
 	if id == "floors" then return math.min(1000, s.floors), 1000 end
 	if id == "skyline" then return math.min(100, Game.totalSolved(G)), 100 end
-	if id == "streak_7" then return math.min(7, s.daily.streak or 0), 7 end
+	if id == "streak_7" then
+		-- (a lapsed streak is no streak)
+		local live = (s.daily.last == G.day or s.daily.last == G.day - 1) and (s.daily.streak or 0) or 0
+		return math.min(7, live), 7
+	end
 	if id == "stars_10" then
 		local k = 0
 		for _, r in pairs(s.solved) do if r.s >= 3 then k = k + 1 end end

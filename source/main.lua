@@ -85,6 +85,9 @@ function pd.gameWillResume()
 	lastMs = pd.getCurrentTimeMilliseconds()
 	today()
 end
+-- unlocking the console does not go through gameWillResume, and the crank may
+-- have moved and the date rolled while it was locked
+pd.deviceDidUnlock = pd.gameWillResume
 
 -- the block in progress goes into the save whenever the game might not come back
 local function keep() Game.snapshot(game); Store.save(store) end
@@ -139,10 +142,14 @@ local function music()
 	else Music.play("play") end
 end
 
+local dayT = 0
 function pd.update()
 	local now = pd.getCurrentTimeMilliseconds()
 	local dt = math.min(0.05, (now - lastMs) / 1000)
 	lastMs = now
+	-- left running past midnight: the new daily is there within half a minute
+	dayT = dayT + dt
+	if dayT > 30 then dayT = 0; today() end
 	local inp = readInput()
 	if AUTOPLAY then inp = AUTOPLAY(game, inp, dt) end -- poser builds only (make_poser.sh)
 	handle(Game.tick(game, inp, dt))
