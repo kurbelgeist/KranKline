@@ -35,13 +35,15 @@ function Ui.effects(dt)
 	end
 end
 
-function Ui.drawToasts(dt)
+--- top: during the ceremony, where the bottom line says how to go on
+function Ui.drawToasts(dt, top)
 	local t = toasts[1]
 	if not t then return end
 	t.t = t.t + dt
 	local y = 240 - 30
 	if t.t < 0.25 then y = 240 - 30 * t.t / 0.25 end
 	if t.t > 2.4 then y = 210 + (t.t - 2.4) * 120 end
+	if top then y = 212 - y end
 	gfx.setColor(B)
 	gfx.fillRoundRect(60, y - 2, 280, 28, 6)
 	gfx.setColor(W)
@@ -250,16 +252,16 @@ local function featsPanel(G)
 		end
 	end
 	local f = Const.FEATS[G.featCursor]
-	Art.text(f.name, 260, 96, Art.fonts.bold)
-	Art.text(f.how, 260, 116, Art.fonts.small)
-	if G.save.feats[f.id] then Art.text("earned", 260, 140, Art.fonts.small)
+	Art.text(f.name, 246, 96, Art.fonts.bold)
+	Art.text(f.how, 246, 116, Art.fonts.small)
+	if G.save.feats[f.id] then Art.text("earned", 246, 140, Art.fonts.small)
 	else
 		local cur, goal = Game.featProgress(G, f.id)
 		if cur then
-			Art.text(cur .. " / " .. goal, 260, 140, Art.fonts.small)
+			Art.text(cur .. " / " .. goal, 246, 140, Art.fonts.small)
 			gfx.setColor(W)
-			gfx.drawRect(260, 158, 120, 8)
-			gfx.fillRect(262, 160, math.floor(116 * cur / goal), 4)
+			gfx.drawRect(246, 158, 120, 8)
+			gfx.fillRect(248, 160, math.floor(116 * cur / goal), 4)
 		end
 	end
 end

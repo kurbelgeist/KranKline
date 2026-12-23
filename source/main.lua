@@ -161,6 +161,6 @@ function pd.update()
 	elseif s == "select" then Ui.select(game)
 	elseif s == "play" then Ui.play(game, dt)
 	elseif s == "solved" then Ui.solved(game) end
-	Ui.drawToasts(dt)
+	Ui.drawToasts(dt, s == "solved")
 	Ui.effects(dt)
 end

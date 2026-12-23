@@ -35,6 +35,9 @@ function Game.new(opts)
 		tab = 2, focus = "lots", lots = { 1, 1, 1, 1 }, featCursor = 1, selAcc = 0,
 		demoIdx = 0, rep = {},
 	}
+	for d, D in ipairs(Districts) do
+		for i = 1, #D.puzzles do if not save.solved[key(d, i)] then G.lots[d] = i break end end
+	end
 	Game.newDemo(G)
 	return G
 end
@@ -93,7 +96,7 @@ end
 -- block), so a quit, a sleep, a dead battery or a peek at another lot never
 -- costs a twenty-minute Metro block. At most Game.WIP_MAX slots; the oldest
 -- goes first. An untouched block writes nothing.
-Game.WIP_MAX = 12
+Game.WIP_MAX = 24
 
 local function wipKey(d, i, day)
 	if d == "daily" then return "daily:" .. tostring(day) end
@@ -295,7 +298,7 @@ local function finish(G, evs)
 		-- the day the block was drawn for, not today: a daily left open across
 		-- midnight counts for the day it belongs to
 		local D, day = s.daily, P.day or G.day
-		if D.last < day then
+		if D.last < day or D.last > day + 1 then
 			D.streak = (D.last == day - 1) and D.streak + 1 or 1
 			D.last = day
 		end
@@ -314,7 +317,7 @@ local function finish(G, evs)
 			award(G, evs, "first_metro")
 			if P.hints == 0 then award(G, evs, "no_hint_metro") end
 		end
-		if P.d == 3 and secs <= 150 then award(G, evs, "fast_city") end
+		if P.d == 3 and secs <= 150 and P.hints == 0 then award(G, evs, "fast_city") end
 		local three = 0
 		for _, r in pairs(s.solved) do if r.s >= 3 then three = three + 1 end end
 		if three >= 10 then award(G, evs, "stars_10") end
@@ -328,7 +331,9 @@ local function finish(G, evs)
 end
 
 local function afterChange(G, evs, cell)
-	checkLines(G, evs, cell)
+	local P = G.play
+	P.pend = P.pend or {}
+	P.pend[cell], P.rest = true, 0
 	if Board.solved(G.play.B) then finish(G, evs) end
 end
 
@@ -359,7 +364,7 @@ local function tickPlay(G, inp, dt, evs)
 		if inp.a then
 			Board.reset(B)
 			for s = 1, 4 * B.n do P.lines[s] = Board.lineState(B, s) end
-			P.time, P.acc, P.confirm = 0, 0, nil
+			P.time, P.acc, P.confirm, P.pend = 0, 0, nil, nil
 			ev(evs, "restart")
 		elseif inp.b then
 			P.confirm = nil
@@ -368,6 +373,17 @@ local function tickPlay(G, inp, dt, evs)
 		return
 	end
 	P.time = P.time + dt
+	-- judge clues and drop notes once the crane has rested, not on every floor passed
+	if P.pend and math.abs(inp.crank or 0) < 1 then
+		P.rest = P.rest + dt
+		if P.rest >= 0.6 then
+			for cell in pairs(P.pend) do
+				if B.h[cell] > 0 then B.notes[cell] = 0; Board.clearNotesAlong(B, cell, B.h[cell]) end
+				checkLines(G, evs, cell)
+			end
+			P.pend = nil
+		end
+	end
 	if P.coach then
 		P.coachT = P.coachT + dt
 		-- plate 1 waits for its ringed line; a block without one moves on after 3 towers
@@ -444,10 +460,8 @@ local function tickPlay(G, inp, dt, evs)
 		local v = Board.step(B, cell, dir)
 		if v then
 			Board.set(B, cell, v)
-			B.notes[cell] = 0
 			-- the dial skipped heights: show the towers that hold them
 			for _, o in ipairs(Board.blockers(B, cell, math.min(old, v), math.max(old, v))) do P.block[o] = 0.6 end
-			Board.clearNotesAlong(B, cell, v)
 			if dir > 0 then
 				P.floors = P.floors + 1
 				G.save.floors = G.save.floors + 1
@@ -472,7 +486,6 @@ local function tickPlay(G, inp, dt, evs)
 		local v = Board.step(B, cell, 1)
 		if v == nil and not B.given[cell] then v = 0 end
 		if v and Board.set(B, cell, v) then
-			if v > 0 then Board.clearNotesAlong(B, cell, v) end
 			ev(evs, "floor", { h = v, dir = 1, n = n, tier = 1, cell = cell })
 			afterChange(G, evs, cell)
 		else

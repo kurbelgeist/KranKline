@@ -191,7 +191,7 @@ local slots = 0
 for _ in pairs(GS.save.wip) do slots = slots + 1 end
 ok(slots == 2 and Game.inProgress(GS, 1, 1) and Game.inProgress(GS, 1, 2), "two blocks in progress, two slots")
 step(GS, { crank = 0, leave = true })
-for k = 1, 14 do
+for k = 1, Game.WIP_MAX + 2 do
 	GS.save.wip["4:" .. k] = { h = "1", notes = "0", time = 0, hints = 0, seq = 0 }
 end
 Game.start(GS, {}, 1, 1)
