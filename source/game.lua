@@ -108,6 +108,9 @@ function Game.snapshot(G)
 	local P = G.play
 	if G.state ~= "play" or not P then return end
 	local B = P.B
+	for c in pairs(P.pend or {}) do
+		if B.h[c] > 0 then B.notes[c] = 0; Board.clearNotesAlong(B, c, B.h[c]) end
+	end
 	local h, notes = {}, {}
 	local touched = false
 	for i = 1, B.n * B.n do
@@ -298,11 +301,13 @@ local function finish(G, evs)
 		-- the day the block was drawn for, not today: a daily left open across
 		-- midnight counts for the day it belongs to
 		local D, day = s.daily, P.day or G.day
+		-- only the first, unaided solve of a day can set the best
+		local first = D.last ~= day
 		if D.last < day or D.last > day + 1 then
 			D.streak = (D.last == day - 1) and D.streak + 1 or 1
 			D.last = day
 		end
-		P.newBest = D.best == 0 or secs < D.best
+		P.newBest = first and P.hints == 0 and (D.best == 0 or secs < D.best)
 		if P.newBest then D.best = secs end
 		award(G, evs, "daily")
 		if D.streak >= 7 then award(G, evs, "streak_7") end
@@ -334,6 +339,8 @@ local function afterChange(G, evs, cell)
 	local P = G.play
 	P.pend = P.pend or {}
 	P.pend[cell], P.rest = true, 0
+	-- the old verdict says nothing about a tower that is still moving
+	for _, s in ipairs({ Board.slotsOf(P.B, cell) }) do P.lines[s] = "open" end
 	if Board.solved(G.play.B) then finish(G, evs) end
 end
 

@@ -254,5 +254,40 @@ for f = 1, 20000 do
 end
 ok(okRun, "20000 frames of random input never error")
 
+-- the cursor opens on the first unsolved puzzle; only an unaided first solve sets the daily best
+do
+	local GF = Game.new({ day = 500, save = { solved = { ["1:1"] = { s = 1, t = 9 }, ["1:2"] = { s = 1, t = 9 } } } })
+	ok(GF.lots[1] == 3 and GF.lots[2] == 1, "the first unsolved puzzle is preselected")
+	local function daily(best, last)
+		local GD = Game.new({ day = 500 })
+		GD.save.daily.best, GD.save.daily.last = best, last
+		Game.start(GD, {}, "daily", 0)
+		for _ = 1, 400 do
+			if GD.state ~= "play" then break end
+			Game.tick(GD, { crank = 0, hint = true }, 1 / 30)
+		end
+		return GD
+	end
+	local GD = daily(300, 499)
+	ok(GD.state == "solved" and GD.save.daily.best == 300 and not GD.play.newBest, "a hinted daily keeps the old best")
+	ok(GD.save.daily.last == 500, "but counts for the streak")
+end
+
+-- a clue under a moving tower has no verdict; leaving at once still drops the notes
+do
+	local GL = Game.new({ day = 1 })
+	Game.start(GL, {}, 1, 3)
+	local PL = GL.play
+	local cell = Board.cell(PL.B, PL.r, PL.c)
+	for c = 1, PL.B.n * PL.B.n do if not PL.B.given[c] then PL.B.notes[c] = 255 end end
+	for _, sl in ipairs({ Board.slotsOf(PL.B, cell) }) do PL.lines[sl] = "ok" end
+	step(GL, { crank = Const.PRESETS[GL.preset] + 1 })
+	local settled = true
+	for _, sl in ipairs({ Board.slotsOf(PL.B, cell) }) do if PL.lines[sl] ~= "open" then settled = false end end
+	ok(PL.B.h[cell] > 0 and settled, "a moving tower clears the old verdict")
+	Game.snapshot(GL)
+	ok(PL.B.notes[cell] == 0, "leaving at once still drops the notes under the tower")
+end
+
 print(passes .. " passed, " .. fails .. " failed")
 os.exit(fails == 0 and 0 or 1)
