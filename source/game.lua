@@ -119,7 +119,8 @@ function Game.snapshot(G)
 	end
 	local wip = G.save.wip
 	local k = wipKey(P.d, P.i, P.day or G.day)
-	if not touched then wip[k] = nil return end
+	-- (a block emptied again after a hint keeps its slot: the hint still counts)
+	if not touched and (P.hints or 0) == 0 then wip[k] = nil return end
 	G.save.wipSeq = (G.save.wipSeq or 0) + 1
 	wip[k] = { h = table.concat(h, ","), notes = table.concat(notes, ","), time = P.time,
 		hints = P.hints, seq = G.save.wipSeq }

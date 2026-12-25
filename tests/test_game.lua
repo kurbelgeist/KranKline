@@ -209,6 +209,18 @@ local left = 0
 for _ in pairs(GS.save.wip) do left = left + 1 end
 ok(GS.state == "solved" and not GS.save.wip["1:1"] and left == Game.WIP_MAX - 1, "solving drops only that block's slot")
 
+-- a hint taken and its tower cranked down again still counts when the block is reopened
+local GH = Game.new({ day = 50000 })
+Game.start(GH, {}, "daily", 0)
+step(GH, { crank = 0, hint = true })
+for c = 1, GH.play.B.n * GH.play.B.n do
+	if not GH.play.B.given[c] then GH.play.B.h[c] = 0 end
+end
+step(GH, { crank = 0, leave = true })
+ok(GH.save.wip["daily:50000"] and GH.save.wip["daily:50000"].hints == 1, "an emptied block keeps its slot while it holds a hint")
+Game.start(GH, {}, "daily", 0)
+ok(GH.play.hints == 1, "the hint is still counted when the emptied block is reopened")
+
 -- a daily left open across midnight belongs to the day it was drawn for
 local GM = Game.new({ day = 40000 })
 Game.start(GM, {}, "daily", 0)
